@@ -1,24 +1,22 @@
-name: fajr_sudan
-description: "تطبيق صحيفة فجر السودان الالكترونية"
-publish_to: 'none'
+name: fajr_sudan_app
+description: تطبيق فجر السودان
+publish_to: "none"
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: ">=3.0.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  http: ^1.1.0
-  webview_flutter: ^4.4.2
-  share_plus: ^10.0.0
-  url_launcher: ^6.2.0
-  html: ^0.15.4
+  http: ^1.2.0
+  cached_network_image: ^3.3.1
+  flutter_widget_from_html_core: ^0.15.0
+  flutter_animate: ^4.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
 
 flutter:
   uses-material-design: true
