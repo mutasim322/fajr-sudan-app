@@ -1,108 +1,138 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:html/parser.dart' as html_parser;
 
 void main() {
-  runApp(const FajrApp());
+  runApp(const MyApp());
 }
 
-class FajrApp extends StatelessWidget {
-  const FajrApp({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       title: 'فجر السودان',
-      locale: const Locale('ar'),
-      builder: (context, child) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: child!,
-        );
-      },
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        primaryColor: const Color(0xFF0D47A1),
-        scaffoldBackgroundColor: Colors.white,
+        primarySwatch: Colors.red,
+        fontFamily: 'Cairo',
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.red,
+          foregroundColor: Colors.white,
+          centerTitle: true,
+        ),
       ),
-      home: const HomePage(),
+      home: const NewsHomePage(),
     );
   }
 }
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+class NewsHomePage extends StatefulWidget {
+  const NewsHomePage({super.key});
+
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<NewsHomePage> createState() => _NewsHomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  List<dynamic> news = [];
-  bool loading = true;
-  String error = '';
-  String selectedCategory = 'الرئيسية';
-
-  final List<String> categories = [
-    'الرئيسية',
-    'سياسة',
-    'اقتصاد',
-    'رياضة',
-    'ثقافة',
-    'مجتمع',
-    'تقنية',
-    'صحة',
-    'عالم',
-    'آراء',
-    'حوادث',
-    'منوعات',
-  ];
+class _NewsHomePageState extends State<NewsHomePage> {
+  List articles = [];
+  bool isLoading = true;
+  bool isLoadingMore = false;
+  bool hasMore = true;
+  int currentPage = 1;
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String searchQuery = '';
+  bool isSearching = false;
 
   @override
   void initState() {
     super.initState();
-    fetchNews();
+    fetchArticles();
+    _scrollController.addListener(() {
+      if (_scrollController.position.pixels >=
+          _scrollController.position.maxScrollExtent - 200) {
+        fetchArticles(loadMore: true);
+      }
+    });
   }
 
-  Future<void> fetchNews() async {
-    setState(() {
-      loading = true;
-      error = '';
-    });
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> fetchArticles({bool loadMore = false}) async {
+    if (loadMore) {
+      if (isLoadingMore || !hasMore) return;
+      setState(() {
+        isLoadingMore = true;
+      });
+    } else {
+      setState(() {
+        isLoading = true;
+        currentPage = 1;
+        articles = [];
+        hasMore = true;
+      });
+    }
+
+    final url = Uri.parse(
+        'https://fajrsudan.net/wp-json/wp/v2/posts?per_page=10&page=$currentPage&_embed&search=$searchQuery');
+
     try {
-      final url = Uri.parse(
-          'https://fajrsudan.net/wp-json/wp/v2/posts?_embed&per_page=20');
-      final res = await http.get(url).timeout(const Duration(seconds: 20));
-      if (res.statusCode == 200) {
-        setState(() {
-          news = json.decode(res.body);
-          loading = false;
-        });
-      } else {
-        setState(() {
-          error = 'تعذر تحميل الاخبار';
-          loading = false;
-        });
+      final response = await http.get(url);
+      if (response.statusCode == 200) {
+        List data = json.decode(response.body);
+        if (data.isEmpty) {
+          hasMore = false;
+        } else {
+          setState(() {
+            articles.addAll(data);
+            currentPage++;
+          });
+        }
       }
     } catch (e) {
+      debugPrint('Error: $e');
+    } finally {
       setState(() {
-        error = 'تحقق من الاتصال بالانترنت وحاول مجددا';
-        loading = false;
+        isLoading = false;
+        isLoadingMore = false;
       });
     }
   }
 
-  String cleanText(String html) {
-    return html
-        .replaceAll(RegExp(r'<[^>]*>'), '')
-        .replaceAll('&nbsp;', ' ')
-        .trim();
-  }
-
   String getImage(dynamic item) {
     try {
-      return item['_embedded']['wp:featuredmedia']
-            } catch (_) {
-      return '';
+      return item['_embedded']['wp:featuredmedia'][0]['source_url'];
+    } catch (e) {
+      return 'https://fajrsudan.net/wp-content/uploads/2025/10/fajr-2-1.png';
+    }
+  }
+
+  String stripHtml(String html) {
+    final document = html_parser.parse(html);
+    return document.body?.text ?? '';
+  }
+
+  void shareArticle(dynamic article) {
+    final title = stripHtml(article['title']['rendered'] ?? '');
+    final link = article['link'] ?? '';
+    Share.share('$title\n$link');
+  }
+
+  Future<void> openLink(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
@@ -110,139 +140,224 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0D47A1),
-        title: const Text(
-          'فجر السودان',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        centerTitle: true,
+        title: const Text('فجر السودان'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: fetchNews,
+            icon: const Icon(Icons.search),
+            onPressed: () {
+              setState(() {
+                isSearching = !isSearching;
+                if (!isSearching) {
+                  searchQuery = '';
+                  _searchController.clear();
+                  fetchArticles();
+                }
+              });
+            },
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            color: Colors.blue.shade50,
-            child: const Text(
-              'الخرطوم: 32 - مشمس',
-              style: TextStyle(fontWeight: FontWeight.bold),
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const DrawerHeader(
+              decoration: BoxDecoration(color: Colors.red),
+              child: Text(
+                'فجر السودان',
+                style: TextStyle(color: Colors.white, fontSize: 24),
+              ),
             ),
-          ),
-          SizedBox(
-            height: 50,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: categories.length,
-              itemBuilder: (context, i) {
-                final cat = categories[i];
-                final isSelected = cat == selectedCategory;
-                return Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                  child: ChoiceChip(
-                    label: Text(cat),
-                    selected: isSelected,
-                    selectedColor: const Color(0xFF0D47A1),
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.white : Colors.black,
-                    ),
-                    onSelected: (_) {
-                      setState(() => selectedCategory = cat);
-                      fetchNews();
-                    },
-                  ),
-                );
+            ListTile(
+              leading: const Icon(Icons.home),
+              title: const Text('الرئيسية'),
+              onTap: () {
+                Navigator.pop(context);
+                fetchArticles();
               },
             ),
-          ),
+            ListTile(
+              leading: const Icon(Icons.facebook),
+              title: const Text('فيسبوك'),
+              onTap: () {
+                openLink('https://www.facebook.com/fajrsudannews');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.language),
+              title: const Text('الموقع الرسمي'),
+              onTap: () {
+                openLink('https://fajrsudan.net');
+              },
+            ),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          if (isSearching)
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: 'ابحث في الأخبار...',
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.search),
+                    onPressed: () {
+                      searchQuery = _searchController.text;
+                      fetchArticles();
+                    },
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onSubmitted: (value) {
+                  searchQuery = value;
+                  fetchArticles();
+                },
+              ),
+            ),
           Expanded(
-            child: loading
+            child: isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : error.isNotEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(error, textAlign: TextAlign.center),
-                            const SizedBox(height: 12),
-                            ElevatedButton(
-                              onPressed: fetchNews,
-                              child: const Text('اعادة المحاولة'),
-                            ),
-                          ],
-                        ),
-                      )
-                    : news.isEmpty
-                        ? const Center(child: Text('لا توجد اخبار حاليا'))
-                        : RefreshIndicator(
-                            onRefresh: fetchNews,
-                            child: ListView.builder(
-                              itemCount: news.length,
-                              itemBuilder: (context, i) {
-                                final item = news[i];
-                                final title = cleanText(
-                                    item['title']['rendered'] ?? '');
-                                final excerpt = cleanText(
-                                    item['excerpt']['rendered'] ?? '');
-                                final img = getImage(item);
-                                return Card(
-                                  margin: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 6),
+                : RefreshIndicator(
+                    onRefresh: () => fetchArticles(),
+                    child: ListView.builder(
+                      controller: _scrollController,
+                      itemCount: articles.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == articles.length) {
+                          return isLoadingMore
+                              ? const Padding(
+                                  padding: EdgeInsets.all(16.0),
+                                  child: Center(
+                                      child: CircularProgressIndicator()),
+                                )
+                              : const SizedBox();
+                        }
+                        final article = articles[index];
+                        final title =
+                            stripHtml(article['title']['rendered'] ?? '');
+                        final excerpt =
+                            stripHtml(article['excerpt']['rendered'] ?? '');
+                        final image = getImage(article);
+
+                        return Card(
+                          margin: const EdgeInsets.all(8),
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      ArticlePage(article: article),
+                                ),
+                              );
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Image.network(
+                                  image,
+                                  height: 200,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                  errorBuilder:
+                                      (context, error, stackTrace) {
+                                    return Container(
+                                      height: 200,
+                                      color: Colors.grey[300],
+                                      child: const Icon(Icons.image, size: 60),
+                                    );
+                                  },
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(12.0),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      if (img.isNotEmpty)
-                                        ClipRRect(
-                                          borderRadius:
-                                              const BorderRadius.vertical(
-                                                  top: Radius.circular(12)),
-                                          child: Image.network(
-                                            img,
-                                            height: 180,
-                                            width: double.infinity,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, __, ___) =>
-                                                const SizedBox(),
+                                      Text(
+                                        title,
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        excerpt,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.share),
+                                            onPressed: () =>
+                                                shareArticle(article),
                                           ),
-                                        ),
-                                      Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              title,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 16,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              excerpt,
-                                              maxLines: 3,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
+                                        ],
                                       ),
                                     ],
                                   ),
-                                );
-                              }
-                              }
-                  
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class ArticlePage extends StatefulWidget {
+  final dynamic article;
+  const ArticlePage({super.key, required this.article});
+
+  @override
+  State<ArticlePage> createState() => _ArticlePageState();
+}
+
+class _ArticlePageState extends State<ArticlePage> {
+  late final WebViewController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(Uri.parse(widget.article['link'] ?? 'https://fajrsudan.net'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.article['title']['rendered'] ?? '';
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          title.toString().replaceAll(RegExp(r'<[^>]*>'), ''),
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            onPressed: () {
+              Share.share(widget.article['link'] ?? '');
+            },
+          ),
+        ],
+      ),
+      body: WebViewWidget(controller: _controller),
     );
   }
 }
