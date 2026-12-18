@@ -8,6 +8,8 @@ workflows:
       xcode: latest
       cocoapods: default
     scripts:
+      - name: Generate Android folder
+        script: flutter create . --platforms=android
       - name: Get packages
         script: flutter pub get
       - name: Build APK
