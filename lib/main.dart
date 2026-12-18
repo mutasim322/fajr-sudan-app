@@ -15,7 +15,6 @@ class FajrApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'فجر السودان',
       locale: const Locale('ar'),
-      // هذا هو إصلاح الاتجاه: كل التطبيق من اليمين لليسار
       builder: (context, child) {
         return Directionality(
           textDirection: TextDirection.rtl,
@@ -24,7 +23,6 @@ class FajrApp extends StatelessWidget {
       },
       theme: ThemeData(
         primaryColor: const Color(0xFF0D47A1),
-        fontFamily: 'Cairo',
         scaffoldBackgroundColor: Colors.white,
       ),
       home: const HomePage(),
@@ -44,8 +42,62 @@ class _HomePageState extends State<HomePage> {
   String error = '';
   String selectedCategory = 'الرئيسية';
 
-  // كل الأقسام
   final List<String> categories = [
     'الرئيسية',
     'سياسة',
-   
+    'اقتصاد',
+    'رياضة',
+    'ثقافة',
+    'مجتمع',
+    'تقنية',
+    'صحة',
+    'عالم',
+    'آراء',
+    'حوادث',
+    'منوعات',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    fetchNews();
+  }
+
+  Future<void> fetchNews() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final url = Uri.parse(
+          'https://fajrsudan.net/wp-json/wp/v2/posts?_embed&per_page=20');
+      final res = await http.get(url).timeout(const Duration(seconds: 20));
+      if (res.statusCode == 200) {
+        setState(() {
+          news = json.decode(res.body);
+          loading = false;
+        });
+      } else {
+        setState(() {
+          error = 'تعذر تحميل الاخبار';
+          loading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        error = 'تحقق من الاتصال بالانترنت وحاول مجددا';
+        loading = false;
+      });
+    }
+  }
+
+  String cleanText(String html) {
+    return html
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .trim();
+  }
+
+  String getImage(dynamic item) {
+    try {
+      return item['_embedded']['wp:featuredmedia']
